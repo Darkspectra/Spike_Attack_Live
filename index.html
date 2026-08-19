@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Stealthy Spike Attack — Adversarial Robustness of 3D Point Clouds</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --void:#04070c;
+    --panel:#0a1220;
+    --panel-2:#0e1830;
+    --line: rgba(140,170,220,0.14);
+    --blue-deep:#0f2a52;
+    --blue:#2f6fed;
+    --blue-electric:#5fc2ff;
+    --ink:#eaf0fb;
+    --ink-dim:#8391ac;
+    --ink-faint:#4c5872;
+    --red-spike:#ff5577;
+    --display: 'Space Grotesk', sans-serif;
+    --body: 'Inter', sans-serif;
+    --mono: 'JetBrains Mono', monospace;
+  }
+  *{margin:0; padding:0; box-sizing:border-box;}
+  html{scroll-behavior:smooth;}
+  body{
+    background: var(--void);
+    color: var(--ink);
+    font-family: var(--body);
+    overflow-x:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+  ::selection{ background: var(--blue); color:#fff; }
+
+  a{ color:inherit; text-decoration:none; }
+
+  .noise{
+    position:fixed; inset:0; pointer-events:none; z-index:2;
+    opacity:0.035;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* ---------- NAV ---------- */
+  nav{
+    position:fixed; top:0; left:0; right:0; z-index:50;
+    display:flex; align-items:center; justify-content:space-between;
+    padding: 22px 5vw;
+    backdrop-filter: blur(10px);
+    background: linear-gradient(to bottom, rgba(4,7,12,0.85), rgba(4,7,12,0));
+    transition: background .3s;
+  }
+  .brand{
+    font-family:var(--mono); font-size:13px; letter-spacing:0.08em;
+    color:var(--ink); display:flex; align-items:center; gap:10px;
+  }
+  .brand .dot{ width:7px; height:7px; border-radius:50%; background:var(--red-spike); box-shadow:0 0 10px var(--red-spike); animation: pulse 2.4s ease-in-out infinite; }
+  @keyframes pulse{ 0%,100%{opacity:1; transform:scale(1);} 50%{opacity:.4; transform:scale(1.4);} }
+  .navlinks{ display:flex; gap:34px; font-size:13px; color:var(--ink-dim); }
+  .navlinks a{ position:relative; transition:color .25s; }
+  .navlinks a:hover{ color:var(--blue-electric); }
+  .navlinks a::after{
+    content:''; position:absolute; left:0; bottom:-6px; height:1px; width:0;
+    background:var(--blue-electric); transition:width .25s;
+  }
+  .navlinks a:hover::after{ width:100%; }
+  @media (max-width:820px){ .navlinks{display:none;} }
+
+  /* ---------- HERO ---------- */
+  .hero{
+    position:relative; height:100vh; min-height:680px;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    text-align:center; overflow:hidden;
+  }
+  #heroCanvas{ position:absolute; inset:0; width:100%; height:100%; }
+  .hero-veil{
+    position:absolute; inset:0;
+    background: radial-gradient(ellipse at 50% 40%, rgba(4,7,12,0) 0%, rgba(4,7,12,0.55) 60%, var(--void) 100%);
+    pointer-events:none;
+  }
+  .hero-content{ position:relative; z-index:5; max-width:900px; padding:0 24px; }
+  .eyebrow{
+    font-family:var(--mono); font-size:12px; letter-spacing:0.18em; text-transform:uppercase;
+    color:var(--blue-electric); margin-bottom:22px; opacity:0;
+    animation: fadeUp .9s ease .2s forwards;
+  }
+  .eyebrow span{ color:var(--ink-faint); }
+  h1{
+    font-family:var(--display); font-weight:600;
+    font-size: clamp(2.4rem, 6vw, 4.6rem);
+    line-height:1.05; letter-spacing:-0.02em;
+    opacity:0; animation: fadeUp 1s ease .15s forwards;
+  }
+  h1 .accent{ color:var(--blue-electric); }
+  .hero-sub{
+    margin:26px auto 0; max-width:620px; color:var(--ink-dim);
+    font-size:16px; line-height:1.7;
+    opacity:0; animation: fadeUp 1s ease .6s forwards;
+  }
+  @keyframes fadeUp{ from{ opacity:0; transform:translateY(18px);} to{ opacity:1; transform:translateY(0);} }
+
+  .hero-actions{
+    margin-top:38px; display:flex; gap:16px; justify-content:center; flex-wrap:wrap;
+    opacity:0; animation: fadeUp 1s ease .8s forwards;
+  }
+  .btn{
+    font-family:var(--mono); font-size:13px; padding:13px 26px; border-radius:2px;
+    border:1px solid var(--line); transition: all .25s; letter-spacing:0.02em;
+  }
+  .btn-primary{ background:var(--blue); color:#fff; border-color:var(--blue); }
+  .btn-primary:hover{ background:var(--blue-electric); border-color:var(--blue-electric); box-shadow:0 0 26px rgba(95,194,255,0.4); transform:translateY(-1px); }
+  .btn-ghost:hover{ border-color:var(--blue-electric); color:var(--blue-electric); }
+
+  .scroll-cue{
+    position:absolute; bottom:34px; left:50%; transform:translateX(-50%);
+    font-family:var(--mono); font-size:11px; color:var(--ink-faint);
+    display:flex; flex-direction:column; align-items:center; gap:8px;
+    z-index:5;
+  }
+  .scroll-cue .line{ width:1px; height:34px; background:linear-gradient(var(--blue-electric), transparent); animation: scrollline 2s ease infinite; }
+  @keyframes scrollline{ 0%{ transform:scaleY(0); transform-origin:top;} 50%{transform:scaleY(1); transform-origin:top;} 51%{transform-origin:bottom;} 100%{transform:scaleY(0); transform-origin:bottom;} }
+
+  /* ---------- SECTION SHELL ---------- */
+  section{ position:relative; padding:150px 5vw; max-width:1280px; margin:0 auto; scroll-margin-top:90px; }
+  .section-head{ max-width:640px; margin-bottom:64px; }
+  .index{ font-family:var(--mono); font-size:12px; color:var(--blue-electric); letter-spacing:0.1em; margin-bottom:14px; }
+  h2{ font-family:var(--display); font-weight:600; font-size: clamp(1.8rem, 3.4vw, 2.6rem); letter-spacing:-0.01em; margin-bottom:16px; }
+  .lead{ color:var(--ink-dim); font-size:16px; line-height:1.75; }
+
+  .reveal{ opacity:0; transform:translateY(28px); transition: opacity .8s ease, transform .8s ease; }
+  .reveal.in{ opacity:1; transform:translateY(0); }
+
+  /* ---------- ABSTRACT / STATS ---------- */
+  .stat-grid{ display:grid; grid-template-columns:repeat(4,1fr); gap:1px; background:var(--line); border:1px solid var(--line); margin-top:56px; }
+  .stat{ background:var(--panel); padding:32px 26px; }
+  .stat .num{ font-family:var(--display); font-size:2.2rem; color:var(--blue-electric); font-weight:600; }
+  .stat .lbl{ font-family:var(--mono); font-size:11.5px; color:var(--ink-dim); margin-top:8px; line-height:1.5; }
+  @media (max-width:800px){ .stat-grid{ grid-template-columns:repeat(2,1fr);} }
+
+  /* ---------- ARCHITECTURE ---------- */
+  .arch-wrap{ display:grid; grid-template-columns: 1fr 1.15fr; gap:64px; align-items:center; }
+  @media (max-width:900px){ .arch-wrap{ grid-template-columns:1fr; } }
+  .branch-card{
+    border:1px solid var(--line); background:var(--panel); padding:22px 24px; margin-bottom:14px;
+    position:relative; overflow:hidden;
+  }
+  .branch-card::before{
+    content:''; position:absolute; left:0; top:0; bottom:0; width:2px; background:var(--blue-electric);
+    transform:scaleY(0); transform-origin:bottom; transition:transform .6s ease;
+  }
+  .branch-card.in::before{ transform:scaleY(1); }
+  .branch-card h4{ font-family:var(--mono); font-size:12.5px; color:var(--blue-electric); letter-spacing:0.04em; margin-bottom:8px; }
+  .branch-card p{ color:var(--ink-dim); font-size:13.5px; line-height:1.6; }
+  .branch-card .eq{ font-family:var(--mono); font-size:12px; color:var(--ink-faint); margin-top:10px; }
+
+  .diagram{ border:1px solid var(--line); background:var(--panel); padding:26px; min-height:420px; display:flex; align-items:center; justify-content:center; }
+  #archCanvas{ width:100%; height:380px; }
+
+  /* ---------- ATTACK DEMO ---------- */
+  .demo-panel{ border:1px solid var(--line); background:var(--panel); padding:36px; margin-top:48px; }
+  .demo-top{ display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:16px; margin-bottom:26px; }
+  .demo-canvas-wrap{ position:relative; height:340px; border:1px solid var(--line); background:var(--void); overflow:hidden; margin-bottom:26px; }
+  #attackCanvas{ width:100%; height:100%; }
+  .slider-row{ display:flex; align-items:center; gap:18px; margin-bottom:18px; }
+  .slider-row label{ font-family:var(--mono); font-size:12px; color:var(--ink-dim); min-width:150px; }
+  input[type=range]{
+    -webkit-appearance:none; flex:1; height:2px; background:var(--line); outline:none;
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none; width:14px; height:14px; border-radius:50%;
+    background:var(--red-spike); box-shadow:0 0 12px rgba(255,85,119,0.6); cursor:pointer;
+  }
+  .readout{ font-family:var(--mono); font-size:13px; color:var(--ink); min-width:52px; text-align:right; }
+  .metric-row{ display:grid; grid-template-columns:repeat(3,1fr); gap:1px; background:var(--line); border:1px solid var(--line); }
+  .metric{ background:var(--panel-2); padding:18px 20px; }
+  .metric .k{ font-family:var(--mono); font-size:10.5px; color:var(--ink-faint); text-transform:uppercase; letter-spacing:0.08em; }
+  .metric .v{ font-family:var(--display); font-size:1.5rem; margin-top:6px; }
+  .metric .v.warn{ color:var(--red-spike); }
+  .metric .v.ok{ color:var(--blue-electric); }
+  .zone-note{ font-family:var(--mono); font-size:11.5px; color:var(--red-spike); margin-top:16px; display:none; }
+  .zone-note.show{ display:block; }
+
+  /* ---------- FINDINGS ---------- */
+  .findings{ display:grid; grid-template-columns:repeat(2,1fr); gap:1px; background:var(--line); border:1px solid var(--line); margin-top:20px; }
+  @media (max-width:800px){ .findings{ grid-template-columns:1fr; } }
+  .finding{ background:var(--panel); padding:30px 28px; }
+  .finding .tag{ font-family:var(--mono); font-size:10.5px; color:var(--red-spike); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:10px; }
+  .finding h3{ font-family:var(--display); font-size:1.2rem; margin-bottom:10px; font-weight:600; }
+  .finding p{ color:var(--ink-dim); font-size:13.5px; line-height:1.65; }
+
+  /* ---------- DEMO APP CALLOUT ---------- */
+  .app-callout{
+    border:1px solid var(--line); background:linear-gradient(135deg, var(--panel), var(--panel-2));
+    padding:56px; display:flex; justify-content:space-between; align-items:center; gap:40px; flex-wrap:wrap;
+    position:relative; overflow:hidden;
+  }
+  .app-callout::after{
+    content:''; position:absolute; right:-60px; top:-60px; width:240px; height:240px; border-radius:50%;
+    background:radial-gradient(circle, rgba(95,194,255,0.18), transparent 70%);
+  }
+  .app-callout h3{ font-family:var(--display); font-size:1.6rem; margin-bottom:10px; }
+  .app-callout p{ color:var(--ink-dim); font-size:14px; max-width:440px; line-height:1.6; }
+
+  /* ---------- FOOTER ---------- */
+  footer{ position:relative; border-top:1px solid var(--line); }
+  .footer-canvas-wrap{ position:relative; height:340px; width:100%; overflow:hidden; }
+  #footerCanvas{ width:100%; height:100%; }
+  .footer-meta{
+    max-width:1280px; margin:0 auto; padding:0 5vw 50px;
+    display:flex; justify-content:space-between; flex-wrap:wrap; gap:24px;
+    font-family:var(--mono); font-size:12px; color:var(--ink-faint);
+  }
+  .footer-meta a:hover{ color:var(--blue-electric); }
+  .footer-col{ min-width:180px; }
+  .footer-col .h{ color:var(--ink-dim); margin-bottom:10px; letter-spacing:0.06em; }
+  .footer-col div{ margin-bottom:6px; }
+
+  .fade-in-section{ }
+</style>
+</head>
+<body>
+
+<div class="noise"></div>
+
+<nav>
+  <div class="brand"><span class="dot"></span>ADB&#8209;POINTNET // SPIKE&nbsp;ATTACK</div>
+  <div class="navlinks">
+    <a href="#abstract">Abstract</a>
+    <a href="#architecture">Architecture</a>
+    <a href="#attack">Attack</a>
+    <a href="#defense">Defense</a>
+    <a href="#app">Demo App</a>
+  </div>
+</nav>
+
+<!-- ============ HERO ============ -->
+<section class="hero">
+  <canvas id="heroCanvas"></canvas>
+  <div class="hero-veil"></div>
+  <div class="hero-content">
+    <h1>Adversarial <span class="accent">Spike</span> Attack<br/>on 3D Point Clouds</h1>
+    <p class="hero-sub">
+      A dense, localized point-injection attack against a Hybrid PointNet classifier —
+      and a structural failure we uncovered in Statistical Outlier Removal, the
+      defense built to stop it.
+    </p>
+    <div class="hero-actions">
+      <a href="#attack" class="btn btn-primary" id="runAttackBtn">Run the attack →</a>
+      <a href="https://drive.google.com/file/d/1AT8wAnj3zuhW_x3FvQjrSjE8XHJf6nxt/view?usp=sharing" target="_blank" rel="noopener" class="btn btn-ghost">Get the Android demo</a>
+    </div>
+  </div>
+  <div class="scroll-cue"><div class="line"></div>SCROLL</div>
+</section>
+
+<!-- ============ ABSTRACT ============ -->
+<section id="abstract">
+  <div class="section-head reveal">
+    <div class="index">01 / Abstract</div>
+    <h2>A defense built for sparse noise, broken by dense clusters.</h2>
+    <p class="lead">
+      As 3D perception moves into safety-critical systems — autonomous driving, robotics,
+      LiDAR-based inspection — the robustness of point cloud classifiers is no longer
+      academic. We introduce the <strong style="color:var(--ink)">Stealthy Spike Attack</strong>,
+      which replaces a fraction of a clean point cloud with compact, high-density adversarial
+      clusters, and show that Statistical Outlier Removal — the standard defense — is
+      structurally blind to it.
+    </p>
+  </div>
+  <div class="stat-grid reveal">
+    <div class="stat"><div class="num">40</div><div class="lbl">MODELNET40 OBJECT CLASSES EVALUATED</div></div>
+    <div class="stat"><div class="num">100%</div><div class="lbl">SPIKE CLUSTER SURVIVAL RATE UNDER SOR</div></div>
+    <div class="stat"><div class="num">14.8%</div><div class="lbl">LEGITIMATE GEOMETRY REMOVED BY SOR</div></div>
+    <div class="stat"><div class="num">92%</div><div class="lbl">ATTACK SUCCESS RATE AT ρ = 0.75</div></div>
+  </div>
+</section>
+
+<!-- ============ ARCHITECTURE ============ -->
+<section id="architecture">
+  <div class="section-head reveal">
+    <div class="index">02 / Architecture</div>
+    <h2>ADB&#8209;PointNet: two branches, one vulnerability.</h2>
+    <p class="lead">Global permutation-invariant pooling meets local k&#8209;NN graph topology — a design that improves clean accuracy, but opens a seam an attacker can exploit from both sides at once.</p>
+  </div>
+  <div class="arch-wrap">
+    <div>
+      <div class="branch-card reveal"><h4>GLOBAL BRANCH</h4><p>Shared 1×1 convolutions embed each point independently, then symmetric max-pooling extracts a permutation-invariant 1024-d shape vector.</p><div class="eq">g = max&#8290;{h(p&#7522;)}</div></div>
+      <div class="branch-card reveal"><h4>LOCAL BRANCH</h4><p>Dynamic k-NN graph (k=20) computes directional edge features from relative coordinates, distilled via double max-pooling into a 64-d neighborhood signature.</p><div class="eq">e&#7522;&#7529; = h([p&#7522; &#8741; p&#7529;&#8722;p&#7522;])</div></div>
+      <div class="branch-card reveal"><h4>FUSION + CLASSIFIER</h4><p>Global and local vectors concatenate into a 1088-d fused feature, passed through a regularized MLP to 40 class logits.</p><div class="eq">z = W&#8320;&#8574;&#8348; · [g &#8741; l] + b</div></div>
+    </div>
+    <div class="diagram reveal">
+      <canvas id="archCanvas"></canvas>
+    </div>
+  </div>
+</section>
+
+<!-- ============ ATTACK DEMO ============ -->
+<section id="attack">
+  <div class="section-head reveal">
+    <div class="index">03 / Stealthy Spike Attack</div>
+    <h2>Turn the intensity up. Watch confidence fall.</h2>
+    <p class="lead">Live replay of the attack mechanism (Eq. 15–17): a replacement ratio ρ controls how much of the clean cloud is swapped for dense clusters seeded around random anchor points.</p>
+  </div>
+
+  <div class="demo-panel reveal">
+    <div class="demo-top">
+      <div style="font-family:var(--mono); font-size:12px; color:var(--ink-dim);">OBJECT: <span style="color:var(--ink)" id="objectLabel">airplane (procedural demo)</span></div>
+      <div style="display:flex; align-items:center; gap:16px;">
+        <div style="font-family:var(--mono); font-size:12px; color:var(--ink-dim);">POINTS: <span id="pointCountLabel">700</span></div>
+        <label class="btn btn-ghost" style="cursor:pointer; padding:8px 16px; font-size:11.5px;">
+          Upload .off file
+          <input type="file" id="offFileInput" accept=".off" style="display:none;" />
+        </label>
+      </div>
+    </div>
+    <div class="demo-canvas-wrap">
+      <canvas id="attackCanvas"></canvas>
+      <div style="position:absolute; bottom:10px; right:14px; font-family:var(--mono); font-size:10.5px; color:var(--ink-faint); pointer-events:none;">drag to rotate</div>
+      <div id="offError" style="display:none; position:absolute; top:14px; left:14px; right:14px; font-family:var(--mono); font-size:11.5px; color:var(--red-spike); background:rgba(4,7,12,0.85); padding:8px 12px; border:1px solid var(--red-spike);"></div>
+    </div>
+
+    <div class="slider-row">
+      <label>SPIKE INTENSITY (ρ)</label>
+      <input type="range" id="rhoSlider" min="0" max="100" value="0" />
+      <div class="readout" id="rhoReadout">0%</div>
+    </div>
+
+    <div class="metric-row">
+      <div class="metric"><div class="k">True-class confidence</div><div class="v ok" id="confReadout">95.0%</div></div>
+      <div class="metric"><div class="k">Attack success rate</div><div class="v warn" id="asrReadout">0.0%</div></div>
+      <div class="metric"><div class="k">Injected spike points</div><div class="v" id="spikeReadout">0 / 2048</div></div>
+    </div>
+    <div class="zone-note" id="zoneNote">⚠ 70–80% ρ — the attacker's optimal stealth zone: ASR near its peak, confidence drop not yet obvious.</div>
+  </div>
+</section>
+
+<!-- ============ DEFENSE / FINDINGS ============ -->
+<section id="defense">
+  <div class="section-head reveal">
+    <div class="index">04 / SOR Defense Analysis</div>
+    <h2>The one-sided rule that misses the real threat.</h2>
+    <p class="lead">SOR flags points with unusually <em>large</em> neighbor distances — a filter designed for sparse outliers. Dense spike clusters have small local distances by construction, so they pass straight through.</p>
+  </div>
+  <div class="findings">
+    <div class="finding reveal"><div class="tag">Finding 01</div><h3>Class-dependent collapse</h3><p>Airplane, chair, sofa, and toilet hold ≈100% confidence across the full intensity sweep. Wardrobe, vase, mantel, piano, and stool fall below 50% at maximum intensity — the dataset average hides this entirely.</p></div>
+    <div class="finding reveal"><div class="tag">Finding 02</div><h3>Neighborhood tuning isn't a defense</h3><p>Sweeping k ∈ {10,20,30,40} moves the dataset-average confidence by only a few points. The vulnerability lives in point density, not neighborhood size.</p></div>
+    <div class="finding reveal"><div class="tag">Finding 03</div><h3>Stealth has an optimum</h3><p>ASR saturates near ρ=0.85–0.95, but shape-confidence collapses to 31%. ρ≈0.75 is the sharpest trade-off: 92% ASR while still resembling the original object.</p></div>
+    <div class="finding reveal"><div class="tag">Finding 04</div><h3>SOR sacrifices what it protects</h3><p>85.2% survival rate post-filtering — but the 14.8% removed is legitimate surface geometry, not the attack. The threshold punishes the wrong tail of the distribution.</p></div>
+  </div>
+</section>
+
+<!-- ============ DEMO APP ============ -->
+<section id="app">
+  <div class="app-callout reveal">
+    <div>
+      <h3>Hold the attack in your hand.</h3>
+      <p>An Android demonstrator that loads real ModelNet40 meshes, runs the spike attack and SOR defense live on-device, and visualizes surviving vs. removed points in real time.</p>
+    </div>
+    <a href="https://drive.google.com/file/d/1AT8wAnj3zuhW_x3FvQjrSjE8XHJf6nxt/view?usp=sharing" target="_blank" rel="noopener" class="btn btn-primary">Download APK →</a>
+  </div>
+</section>
+
+<!-- ============ FOOTER ============ -->
+<footer>
+  <div class="footer-canvas-wrap">
+    <canvas id="footerCanvas"></canvas>
+  </div>
+  <div class="footer-meta" style="justify-content:center; text-align:center;">
+    <div style="font-family:var(--mono); font-size:12px; color:var(--ink-faint); letter-spacing:0.04em;">
+      Farhan Tanvir Ahmed &nbsp;·&nbsp; © 2026
+    </div>
+  </div>
+</footer>
+
+<script>
+/* ============================================================
+   Shared point-cloud particle engine
+   ============================================================ */
+function fitCanvas(canvas){
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = Math.max(1, rect.width * dpr);
+  canvas.height = Math.max(1, rect.height * dpr);
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  return { ctx, w: rect.width, h: rect.height };
+}
+
+/* ---------- HERO: assembling / scattering point cloud ---------- */
+(function(){
+  const canvas = document.getElementById('heroCanvas');
+  let { ctx, w, h } = fitCanvas(canvas);
+  let mouse = { x: w/2, y: h/2, active:false };
+
+  function airplaneShape(n){
+    // sample points roughly outlining a simple airplane silhouette
+    const pts = [];
+    for(let i=0;i<n;i++){
+      const r = Math.random();
+      let x,y;
+      if(r < 0.45){ // fuselage
+        x = (Math.random()-0.5) * 0.9;
+        y = (Math.random()-0.5) * 0.05;
+      } else if(r < 0.8){ // wings
+        x = (Math.random()-0.5) * 0.25;
+        y = (Math.random()-0.5) * 0.9;
+      } else if (r < 0.92){ // tail fin
+        x = 0.32 + Math.random()*0.14;
+        y = -(Math.random()*0.22);
+      } else { // tailplane
+        x = 0.3 + Math.random()*0.12;
+        y = (Math.random()-0.5)*0.35;
+      }
+      pts.push({x, y});
+    }
+    return pts;
+  }
+
+  const N = 900;
+  const base = airplaneShape(N);
+  const particles = base.map(p => ({
+    hx: p.x, hy: p.y,
+    x: Math.random()*w, y: Math.random()*h,
+    sx: (Math.random()-0.5)*2, sy:(Math.random()-0.5)*2,
+    isSpike: false,
+    r: Math.random()*1.4 + 0.6
+  }));
+
+  let t0 = performance.now();
+  const CYCLE = 9000; // ms full loop
+
+  function frame(now){
+    const elapsed = (now - t0) % CYCLE;
+    const phase = elapsed / CYCLE; // 0..1
+    // assembled 0-0.45, hold 0.45-0.55, scattered 0.55-0.9, hold/return 0.9-1
+    let assembleT;
+    if(phase < 0.45) assembleT = phase/0.45;
+    else if(phase < 0.55) assembleT = 1;
+    else if(phase < 0.9) assembleT = 1 - (phase-0.55)/0.35;
+    else assembleT = 0;
+    assembleT = Math.min(1, Math.max(0, assembleT));
+    const ease = assembleT*assembleT*(3-2*assembleT);
+
+    ctx.clearRect(0,0,w,h);
+    const cx = w/2, cy = h*0.5;
+    const scale = Math.min(w,h) * 0.55;
+
+    for(const p of particles){
+      const targetX = cx + p.hx*scale;
+      const targetY = cy + p.hy*scale*1.2;
+      const scatterX = p.x, scatterY = p.y;
+
+      const px = scatterX + (targetX-scatterX)*ease;
+      const py = scatterY + (targetY-scatterY)*ease;
+
+      // drift the scattered anchor slowly
+      p.x += p.sx*0.15; p.y += p.sy*0.15;
+      if(p.x<0||p.x>w) p.sx*=-1;
+      if(p.y<0||p.y>h) p.sy*=-1;
+
+      const isSpike = ease < 0.4;
+      const color = isSpike ? `rgba(255,85,119,${0.35+ (0.4-ease)})` : `rgba(95,194,255,${0.35+ease*0.5})`;
+      ctx.beginPath();
+      ctx.fillStyle = color;
+      ctx.arc(px, py, p.r * (isSpike?1.3:1), 0, Math.PI*2);
+      ctx.fill();
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  window.addEventListener('resize', () => { const f = fitCanvas(canvas); ctx=f.ctx; w=f.w; h=f.h; });
+})();
+
+/* ---------- ARCHITECTURE mini diagram: two orbiting point clusters merging ---------- */
+(function(){
+  const canvas = document.getElementById('archCanvas');
+  let { ctx, w, h } = fitCanvas(canvas);
+  const N = 140;
+  const globalPts = Array.from({length:N},()=>({a:Math.random()*Math.PI*2, r: 60+Math.random()*40, sp: 0.15+Math.random()*0.2}));
+  const localPts = Array.from({length:N},()=>({a:Math.random()*Math.PI*2, r: 30+Math.random()*20, sp: 0.3+Math.random()*0.3}));
+  let t=0;
+  function frame(){
+    t += 0.01;
+    ctx.clearRect(0,0,w,h);
+    const gx = w*0.32, gy = h*0.42;
+    const lx = w*0.68, ly = h*0.42;
+    const fx = w*0.5, fy = h*0.82;
+
+    ctx.strokeStyle = 'rgba(95,194,255,0.15)';
+    ctx.beginPath(); ctx.moveTo(gx,gy); ctx.lineTo(fx,fy); ctx.moveTo(lx,ly); ctx.lineTo(fx,fy); ctx.stroke();
+
+    for(const p of globalPts){
+      const a = p.a + t*p.sp;
+      const x = gx + Math.cos(a)*p.r;
+      const y = gy + Math.sin(a)*p.r*0.6;
+      ctx.beginPath(); ctx.fillStyle='rgba(95,194,255,0.65)'; ctx.arc(x,y,1.5,0,7); ctx.fill();
+    }
+    for(const p of localPts){
+      const a = p.a + t*p.sp;
+      const x = lx + Math.cos(a)*p.r;
+      const y = ly + Math.sin(a)*p.r*0.6;
+      ctx.beginPath(); ctx.fillStyle='rgba(255,255,255,0.55)'; ctx.arc(x,y,1.3,0,7); ctx.fill();
+    }
+    // fused node pulsing
+    const pulse = 5 + Math.sin(t*2)*2;
+    ctx.beginPath(); ctx.fillStyle='rgba(255,85,119,0.85)'; ctx.arc(fx,fy,pulse,0,7); ctx.fill();
+
+    ctx.font = '10px JetBrains Mono, monospace';
+    ctx.fillStyle = 'rgba(131,145,172,0.8)';
+    ctx.fillText('g ∈ ℝ¹⁰²⁴', gx-24, gy-70);
+    ctx.fillText('l ∈ ℝ⁶⁴', lx-16, ly-70);
+    ctx.fillText('[g ∥ l] → 40 logits', fx-52, fy+26);
+
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  window.addEventListener('resize', () => { const f = fitCanvas(canvas); ctx=f.ctx; w=f.w; h=f.h; });
+})();
+
+/* ---------- ATTACK DEMO: interactive, rotatable point cloud + confidence/ASR curves ---------- */
+(function(){
+  const canvas = document.getElementById('attackCanvas');
+  let { ctx, w, h } = fitCanvas(canvas);
+
+  function airplaneCloud(n){
+    const pts = [];
+    for(let i=0;i<n;i++){
+      const r = Math.random();
+      let x,y,z;
+      if(r < 0.45){ x=(Math.random()-0.5)*1.0; y=(Math.random()-0.5)*0.06; z=(Math.random()-0.5)*0.12; }
+      else if(r < 0.8){ x=(Math.random()-0.5)*0.28; y=(Math.random()-0.5)*1.0; z=(Math.random()-0.5)*0.04; }
+      else if(r < 0.92){ x=0.34+Math.random()*0.15; y=-(Math.random()*0.24); z=(Math.random()-0.5)*0.08; }
+      else { x=0.32+Math.random()*0.12; y=(Math.random()-0.5)*0.38; z=(Math.random()-0.5)*0.04; }
+      pts.push({hx:x, hy:y, hz:z, isSpike:false});
+    }
+    return pts;
+  }
+
+  /* ---- real OFF parsing + Eq. 7-9 area-weighted barycentric surface sampling ---- */
+  function parseOFF(text){
+    let t = text.trim();
+    // handles both "OFF\n3899 7724 0" and glued "OFF3899 7724 0" headers
+    if(t.startsWith('OFF') && t.length > 3 && !/\s/.test(t[3])){
+      t = 'OFF ' + t.slice(3);
+    }
+    const tokens = t.split(/\s+/).filter(Boolean);
+    let i=0;
+    if(tokens[i] !== 'OFF') throw new Error('Not a valid OFF file');
+    i++;
+    const nv = parseInt(tokens[i++]);
+    const nf = parseInt(tokens[i++]);
+    i++; // edges
+    const verts = [];
+    for(let k=0;k<nv;k++){
+      verts.push([parseFloat(tokens[i++]), parseFloat(tokens[i++]), parseFloat(tokens[i++])]);
+    }
+    const faces = [];
+    for(let k=0;k<nf;k++){
+      const n = parseInt(tokens[i++]);
+      const f = [];
+      for(let j=0;j<n;j++) f.push(parseInt(tokens[i++]));
+      faces.push(f);
+    }
+    return {verts, faces};
+  }
+
+  function triArea(a,b,c){
+    const ux=b[0]-a[0], uy=b[1]-a[1], uz=b[2]-a[2];
+    const vx=c[0]-a[0], vy=c[1]-a[1], vz=c[2]-a[2];
+    const cx=uy*vz-uz*vy, cy=uz*vx-ux*vz, cz=ux*vy-uy*vx;
+    return 0.5*Math.sqrt(cx*cx+cy*cy+cz*cz);
+  }
+
+  function sampleMesh(mesh, count){
+    const tris = [];
+    for(const f of mesh.faces){
+      if(f.length<3) continue;
+      const v0 = mesh.verts[f[0]];
+      for(let k=1;k<f.length-1;k++){
+        tris.push([v0, mesh.verts[f[k]], mesh.verts[f[k+1]]]);
+      }
+    }
+    const areas = tris.map(t=>triArea(t[0],t[1],t[2]));
+    const total = areas.reduce((a,b)=>a+b,0) || 1;
+    const cum = [];
+    let running=0;
+    for(const a of areas){ running += a/total; cum.push(running); }
+
+    const pts = [];
+    for(let i=0;i<count;i++){
+      const r = Math.random();
+      let lo=0, hi=cum.length-1;
+      while(lo<hi){ const mid=(lo+hi)>>1; if(cum[mid]<r) lo=mid+1; else hi=mid; }
+      const [v0,v1,v2] = tris[lo] || tris[0];
+      const r1 = Math.random(), r2 = Math.random();
+      const sr1 = Math.sqrt(r1);
+      const a = 1-sr1, b = sr1*(1-r2), c = sr1*r2;
+      pts.push({
+        hx: a*v0[0]+b*v1[0]+c*v2[0],
+        hy: a*v0[1]+b*v1[1]+c*v2[1],
+        hz: a*v0[2]+b*v1[2]+c*v2[2],
+        isSpike:false
+      });
+    }
+    // mean-center + unit-sphere normalize (Eq. 10)
+    let mx=0,my=0,mz=0;
+    for(const p of pts){ mx+=p.hx; my+=p.hy; mz+=p.hz; }
+    mx/=pts.length; my/=pts.length; mz/=pts.length;
+    let maxD=1e-6;
+    for(const p of pts){ p.hx-=mx; p.hy-=my; p.hz-=mz; const d=Math.sqrt(p.hx*p.hx+p.hy*p.hy+p.hz*p.hz); if(d>maxD) maxD=d; }
+    for(const p of pts){ p.hx/=maxD; p.hy/=maxD; p.hz/=maxD; }
+    return pts;
+  }
+
+  let N = 700;
+  let clean = airplaneCloud(N);
+
+  const rhoSlider = document.getElementById('rhoSlider');
+  const rhoReadout = document.getElementById('rhoReadout');
+  const confReadout = document.getElementById('confReadout');
+  const asrReadout = document.getElementById('asrReadout');
+  const spikeReadout = document.getElementById('spikeReadout');
+  const zoneNote = document.getElementById('zoneNote');
+  const objectLabel = document.getElementById('objectLabel');
+  const pointCountLabel = document.getElementById('pointCountLabel');
+  const offFileInput = document.getElementById('offFileInput');
+  const offError = document.getElementById('offError');
+
+  let usingRealMesh = false;
+
+  // paper-derived curves (Fig. 3 airplane row for the procedural demo; Fig. 7 dataset trend for uploaded meshes)
+  function airplaneConfAt(rho){ return 98 - rho*rho*10; }
+  function datasetStealthConfAt(rho){
+    const pts=[[0,99],[0.10,95],[0.25,90],[0.50,85],[0.75,75],[0.85,54],[0.95,33],[1,31]];
+    for(let i=0;i<pts.length-1;i++){
+      const [x0,y0]=pts[i], [x1,y1]=pts[i+1];
+      if(rho>=x0 && rho<=x1){ const f=(rho-x0)/(x1-x0||1); return y0+(y1-y0)*f; }
+    }
+    return 31;
+  }
+  function asrAt(rho){
+    const pts=[[0,0],[0.10,5],[0.25,18],[0.50,45],[0.75,92],[0.85,98],[0.95,99],[1,99]];
+    for(let i=0;i<pts.length-1;i++){
+      const [x0,y0]=pts[i], [x1,y1]=pts[i+1];
+      if(rho>=x0 && rho<=x1){ const f=(rho-x0)/(x1-x0||1); return y0+(y1-y0)*f; }
+    }
+    return 99;
+  }
+
+  let spikePts = [];
+  function computeSpikes(rho){
+    const nRep = Math.floor(rho*N);
+    const kept = clean.slice(0, N-nRep);
+    const anchors = [];
+    const anchorCount = Math.max(1, Math.floor(nRep/30));
+    for(let i=0;i<anchorCount;i++) anchors.push(clean[Math.floor(Math.random()*clean.length)]);
+    const spikes = [];
+    for(let i=0;i<nRep;i++){
+      const a = anchors[Math.floor(Math.random()*anchors.length)] || {hx:0,hy:0,hz:0};
+      let zx=Math.random()-0.5, zy=Math.random()-0.5, zz=Math.random()-0.5;
+      const norm = Math.sqrt(zx*zx+zy*zy+zz*zz) || 1;
+      zx/=norm; zy/=norm; zz/=norm;
+      const rad = Math.random()*0.05;
+      spikes.push({hx:a.hx+zx*rad, hy:a.hy+zy*rad, hz:(a.hz||0)+zz*rad, isSpike:true});
+    }
+    return kept.concat(spikes);
+  }
+
+  // ---- drag-to-rotate ----
+  let rotX = 0.15, rotY = 0.4;
+  let autoRotate = true;
+  let dragging = false, lastX=0, lastY=0;
+
+  function pointerDown(x,y){ dragging=true; autoRotate=false; lastX=x; lastY=y; }
+  function pointerMove(x,y){
+    if(!dragging) return;
+    rotY += (x-lastX)*0.006;
+    rotX += (y-lastY)*0.006;
+    rotX = Math.max(-1.3, Math.min(1.3, rotX));
+    lastX=x; lastY=y;
+    render();
+  }
+  function pointerUp(){ dragging=false; }
+
+  canvas.addEventListener('mousedown', e=>{ const r=canvas.getBoundingClientRect(); pointerDown(e.clientX-r.left, e.clientY-r.top); });
+  window.addEventListener('mousemove', e=>{ const r=canvas.getBoundingClientRect(); pointerMove(e.clientX-r.left, e.clientY-r.top); });
+  window.addEventListener('mouseup', pointerUp);
+  canvas.addEventListener('touchstart', e=>{ const r=canvas.getBoundingClientRect(); const t=e.touches[0]; pointerDown(t.clientX-r.left, t.clientY-r.top); }, {passive:true});
+  canvas.addEventListener('touchmove', e=>{ const r=canvas.getBoundingClientRect(); const t=e.touches[0]; pointerMove(t.clientX-r.left, t.clientY-r.top); }, {passive:true});
+  canvas.addEventListener('touchend', pointerUp);
+
+  function render(){
+    ctx.clearRect(0,0,w,h);
+    const cx=w/2, cy=h/2, scale=Math.min(w,h)*0.42;
+    const cosY=Math.cos(rotY), sinY=Math.sin(rotY);
+    const cosX=Math.cos(rotX), sinX=Math.sin(rotX);
+    for(const p of spikePts){
+      const x1 = p.hx*cosY - p.hz*sinY;
+      const z1 = p.hx*sinY + p.hz*cosY;
+      const y1 = p.hy*cosX - z1*sinX;
+      const x = cx + x1*scale;
+      const y = cy - y1*scale*1.05;
+      ctx.beginPath();
+      ctx.fillStyle = p.isSpike ? 'rgba(255,85,119,0.9)' : 'rgba(95,194,255,0.55)';
+      ctx.arc(x,y, p.isSpike?1.8:1.2, 0, 7);
+      ctx.fill();
+    }
+  }
+
+  function update(){
+    const rho = rhoSlider.value/100;
+    rhoReadout.textContent = Math.round(rho*100)+'%';
+    spikePts = computeSpikes(rho);
+    render();
+    const conf = (usingRealMesh ? datasetStealthConfAt(rho) : airplaneConfAt(rho)).toFixed(1);
+    const asr = asrAt(rho).toFixed(1);
+    confReadout.textContent = conf+'%';
+    asrReadout.textContent = asr+'%';
+    spikeReadout.textContent = Math.floor(rho*N) + ' / ' + N;
+    confReadout.className = 'v ' + (conf > 70 ? 'ok' : 'warn');
+    zoneNote.classList.toggle('show', rho>=0.70 && rho<=0.80);
+  }
+
+  rhoSlider.addEventListener('input', update);
+  window.addEventListener('resize', () => { const f = fitCanvas(canvas); ctx=f.ctx; w=f.w; h=f.h; render(); });
+
+  // gentle auto-rotate until the user grabs the cloud
+  function autoSpin(){
+    if(autoRotate && !dragging){ rotY += 0.0025; render(); }
+    requestAnimationFrame(autoSpin);
+  }
+  requestAnimationFrame(autoSpin);
+
+  // ---- real .off upload ----
+  offFileInput.addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if(!file) return;
+    offError.style.display='none';
+    const reader = new FileReader();
+    reader.onload = () => {
+      try{
+        const mesh = parseOFF(reader.result);
+        N = 900;
+        clean = sampleMesh(mesh, N);
+        usingRealMesh = true;
+        objectLabel.textContent = file.name + ' (real mesh)';
+        pointCountLabel.textContent = N;
+        rhoSlider.value = 0;
+        update();
+      }catch(err){
+        offError.textContent = "Couldn't parse this as an OFF file: " + err.message;
+        offError.style.display='block';
+      }
+    };
+    reader.onerror = () => { offError.textContent = 'Failed to read file.'; offError.style.display='block'; };
+    reader.readAsText(file);
+  });
+
+  update();
+
+  // ---- "Run the attack" hero button: scroll here, then animate the slider up ----
+  document.getElementById('runAttackBtn').addEventListener('click', (e) => {
+    e.preventDefault();
+    document.getElementById('attack').scrollIntoView({behavior:'smooth', block:'start'});
+    let target = 75;
+    let cancelled = false;
+    const onManual = () => { cancelled = true; rhoSlider.removeEventListener('mousedown', onManual); };
+    rhoSlider.addEventListener('mousedown', onManual, {once:true});
+    setTimeout(() => {
+      let cur = parseFloat(rhoSlider.value);
+      const step = () => {
+        if(cancelled) return;
+        cur += (target-cur)*0.08;
+        if(Math.abs(target-cur) < 0.5){ cur = target; rhoSlider.value = cur; update(); return; }
+        rhoSlider.value = cur;
+        update();
+        requestAnimationFrame(step);
+      };
+      step();
+    }, 650);
+  });
+})();
+
+/* ---------- FOOTER: "IICT, BUET" rendered as a point cloud ---------- */
+(function(){
+  const canvas = document.getElementById('footerCanvas');
+  let { ctx, w, h } = fitCanvas(canvas);
+
+  function samplePointsFromText(text, targetW, targetH){
+    const off = document.createElement('canvas');
+    off.width = targetW; off.height = targetH;
+    const octx = off.getContext('2d');
+    octx.fillStyle = '#fff';
+    const fontSize = Math.min(targetH*0.5, targetW/ (text.length*0.62));
+    octx.font = `700 ${fontSize}px 'Space Grotesk', sans-serif`;
+    octx.textAlign = 'center';
+    octx.textBaseline = 'middle';
+    octx.fillText(text, targetW/2, targetH/2);
+    const data = octx.getImageData(0,0,targetW,targetH).data;
+    const pts = [];
+    const step = 3;
+    for(let y=0;y<targetH;y+=step){
+      for(let x=0;x<targetW;x+=step){
+        const idx = (y*targetW+x)*4;
+        if(data[idx+3] > 120){
+          pts.push({ tx: x, ty: y });
+        }
+      }
+    }
+    return pts;
+  }
+
+  let targets = [];
+  let particles = [];
+
+  function build(){
+    const f = fitCanvas(canvas); ctx=f.ctx; w=f.w; h=f.h;
+    targets = samplePointsFromText('IICT, BUET', w, h);
+    particles = targets.map(p => ({
+      tx: p.tx, ty: p.ty,
+      x: Math.random()*w, y: Math.random()*h,
+      vx:0, vy:0,
+      z: Math.random(),
+    }));
+  }
+  build();
+  window.addEventListener('resize', build);
+
+  let mouse = { x:-9999, y:-9999 };
+  canvas.addEventListener('mousemove', e => {
+    const r = canvas.getBoundingClientRect();
+    mouse.x = e.clientX - r.left; mouse.y = e.clientY - r.top;
+  });
+  canvas.addEventListener('mouseleave', () => { mouse.x=-9999; mouse.y=-9999; });
+
+  let started = false;
+  const io = new IntersectionObserver((entries)=>{
+    entries.forEach(en => { if(en.isIntersecting) started = true; });
+  }, {threshold:0.15});
+  io.observe(canvas);
+
+  function frame(){
+    ctx.clearRect(0,0,w,h);
+    for(const p of particles){
+      const dx = (started ? p.tx : p.x) - p.x;
+      const dy = (started ? p.ty : p.y) - p.y;
+      p.vx += dx*0.02; p.vy += dy*0.02;
+
+      // mouse repulsion for a subtle point-cloud "disturbance" feel
+      const mdx = p.x - mouse.x, mdy = p.y - mouse.y;
+      const distSq = mdx*mdx + mdy*mdy;
+      if(distSq < 5000){
+        const f = (5000-distSq)/5000;
+        p.vx += mdx*f*0.02; p.vy += mdy*f*0.02;
+      }
+
+      p.vx *= 0.86; p.vy *= 0.86;
+      p.x += p.vx; p.y += p.vy;
+
+      const c = p.z > 0.85 ? 'rgba(255,85,119,0.85)' : `rgba(95,194,255,${0.35+p.z*0.5})`;
+      ctx.beginPath();
+      ctx.fillStyle = c;
+      ctx.arc(p.x, p.y, p.z>0.85?1.6:1.1, 0, 7);
+      ctx.fill();
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+
+/* ---------- scroll reveal ---------- */
+(function(){
+  const els = document.querySelectorAll('.reveal, .branch-card');
+  const io = new IntersectionObserver((entries)=>{
+    entries.forEach(en => { if(en.isIntersecting){ en.target.classList.add('in'); } });
+  }, {threshold:0.18});
+  els.forEach(el => io.observe(el));
+})();
+</script>
+</body>
+</html>
